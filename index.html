@@ -822,4 +822,55 @@ window.deleteStudent=async function(name){const s=students().find(x=>x.name===na
  delete db.grades[id];delete db.personality[id];if(db.personalityResults)delete db.personalityResults[id];
  try{await window.delPhoto(s)}catch(e){}save();render()};
 </script>
+<script>
+/* ===== مزامنة الصفوف مع التقارير والدرجات ===== */
+(function(){
+ const $=id=>document.getElementById(id),e=escapeLessonText;
+ const nz=s=>String(s||'').replace(/[أإآٱ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/[ً-ْـ]/g,'').replace(/\s+/g,' ').replace(/ د3$/,'').trim();
+ const SEC={scientific:['أ','ب','ج','د'],literary:['أ']};
+ const bl=b=>b==='scientific'?'علمي':'أدبي';
+ const idOf=s=>s.serial+'|'+s.branch+'|'+s.section+'|'+s.name;
+ function scan(){
+  const have=new Set(db.roster.map(idOf)),orph=new Map();
+  const put=(id,info)=>{if(have.has(id)||orph.has(id))return;orph.set(id,info)};
+  const parse=id=>{const p=id.split('|');if(p.length<4)return null;return{serial:Number(p[0])||0,branch:p[1],section:p[2],name:p.slice(3).join('|')}};
+  Object.keys(db.grades||{}).forEach(id=>put(id,parse(id)));
+  Object.keys(db.personality||{}).forEach(id=>put(id,parse(id)));
+  Object.keys(db.personalityResults||{}).forEach(id=>{const r=db.personalityResults[id],st=r&&r.student;put(id,st&&st.name?{serial:Number(st.serial)||0,branch:st.branch,section:st.section,name:st.name}:parse(id))});
+  const relink=[],add=[],bad=[];
+  orph.forEach((s,id)=>{if(!s||!s.name||!SEC[s.branch]){bad.push(id);return}
+   const m=db.roster.find(x=>x.branch===s.branch&&nz(x.name)===nz(s.name));
+   if(m)relink.push({id,to:m,s});
+   else if(!SEC[s.branch].includes(s.section))bad.push(s.name+' (شعبة غير معروفة)');
+   else add.push({id,s})});
+  const badRoster=db.roster.filter(x=>!SEC[x.branch]||!SEC[x.branch].includes(x.section));
+  return{relink,add,bad,badRoster}}
+ function ui(){
+  if(!$('syModal')){document.body.insertAdjacentHTML('beforeend','<div class="shade" id="syModal"><div class="modal" style="max-width:540px"><div class="mh"><h2>🔄 مزامنة الصفوف والتقارير</h2><button class="close" id="syX">×</button></div><div class="mb" id="syBody"></div></div></div>');$('syX').onclick=()=>$('syModal').classList.remove('open')}
+  const p=scan(),li=a=>'<div class="small" style="max-height:120px;overflow:auto;background:#f8fbff;border:1px solid #dbe5f6;border-radius:8px;padding:6px 10px;margin:4px 0 10px">'+a.map(x=>'• '+e(x)).join('<br>')+'</div>';
+  let h='';
+  if(!p.relink.length&&!p.add.length&&!p.bad.length&&!p.badRoster.length)h='<p>✅ كل شي متطابق: كل طالب عنده تقرير أو درجات موجود بالصفوف.</p>';
+  else{
+   if(p.add.length)h+='<p>➕ أسماء موجودة بالتقارير/الدرجات وغير موجودة بالصفوف، سأضيفها: <b>'+p.add.length+'</b></p>'+li(p.add.map(x=>x.s.name+' ('+bl(x.s.branch)+' '+x.s.section+')'));
+   if(p.relink.length)h+='<p>🔗 بيانات مربوطة باسم قديم لطالب موجود، سأنقلها له: <b>'+p.relink.length+'</b></p>'+li(p.relink.map(x=>x.s.name+' ← '+x.to.name));
+   if(p.bad.length)h+='<p>⚠️ لا أستطيع معالجتها: <b>'+p.bad.length+'</b></p>'+li(p.bad);
+   if(p.badRoster.length)h+='<p>⚠️ طلاب بالصفوف بشعبة غير ظاهرة بجداول الصفوف: <b>'+p.badRoster.length+'</b></p>'+li(p.badRoster.map(x=>x.name+' ('+x.branch+' / '+x.section+')'));
+   if(p.add.length||p.relink.length)h+='<div class="toolbar" style="justify-content:center"><button class="btn" id="syGo">✔️ تطبيق المزامنة</button></div>'}
+  $('syBody').innerHTML=h;
+  const go=$('syGo');if(go)go.onclick=()=>{
+   p.relink.forEach(({id,to,s})=>{const nid=idOf(to);
+    if(db.grades[id]&&!db.grades[nid]){db.grades[nid]=db.grades[id];delete db.grades[id]}
+    if(db.personality[id]&&!db.personality[nid]){db.personality[nid]=db.personality[id];delete db.personality[id]}
+    if(db.personalityResults&&db.personalityResults[id]&&!db.personalityResults[nid]){const r=db.personalityResults[id];r.student={id:nid,serial:to.serial,branch:to.branch,section:to.section,name:to.name};db.personalityResults[nid]=r;delete db.personalityResults[id]}});
+   p.add.forEach(({id,s})=>{const used=db.roster.some(x=>x.branch===s.branch&&x.section===s.section&&Number(x.serial)===s.serial);
+    const serial=(s.serial&&!used)?s.serial:db.roster.filter(x=>x.branch===s.branch&&x.section===s.section).reduce((m,x)=>Math.max(m,Number(x.serial)||0),0)+1;
+    const n={serial,name:s.name,branch:s.branch,section:s.section},nid=idOf(n);db.roster.push(n);
+    if(nid!==id){['grades','personality'].forEach(k=>{if(db[k][id]){db[k][nid]=db[k][id];delete db[k][id]}});
+     if(db.personalityResults&&db.personalityResults[id]){const r=db.personalityResults[id];r.student={id:nid,serial,branch:n.branch,section:n.section,name:n.name};db.personalityResults[nid]=r;delete db.personalityResults[id]}}});
+   save();try{render()}catch(x){}try{renderReportList()}catch(x){}$('syModal').classList.remove('open');alert('تمت المزامنة.')};
+  $('syModal').classList.add('open')}
+ window.openSync=ui;
+ [['#tablePage .toolbar','count'],['#reportSearchBox .toolbar',null]].forEach(([sel,c])=>{const tb=document.querySelector(sel);if(!tb||tb.querySelector('.syBtn'))return;const b=document.createElement('button');b.className='btn secondary syBtn';b.textContent='🔄 مزامنة';b.onclick=ui;tb.appendChild(b)});
+})();
+</script>
 </body></html>
