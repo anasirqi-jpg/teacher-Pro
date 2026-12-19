@@ -873,4 +873,21 @@ window.deleteStudent=async function(name){const s=students().find(x=>x.name===na
  [['#tablePage .toolbar','count'],['#reportSearchBox .toolbar',null]].forEach(([sel,c])=>{const tb=document.querySelector(sel);if(!tb||tb.querySelector('.syBtn'))return;const b=document.createElement('button');b.className='btn secondary syBtn';b.textContent='🔄 مزامنة';b.onclick=ui;tb.appendChild(b)});
 })();
 </script>
+<script>
+/* ===== حذف ونقل من صفحة التقارير ===== */
+(function(){
+ const base=window.renderReportList;
+ const brender=window.render;
+ window.render=function(){brender.apply(this,arguments);try{if(document.getElementById('reportList')&&document.getElementById('reportList').offsetParent)window.renderReportList()}catch(e){}};
+ window.renderReportList=function(){base();
+  document.querySelectorAll('#reportList [data-rep]').forEach(b=>{if(b.parentElement.classList.contains('repRow'))return;
+   const id=decodeURIComponent(b.dataset.rep),s=db.roster.find(z=>reportStudentId(z)===id);if(!s)return;
+   const w=document.createElement('div');w.className='repRow';w.style.cssText='display:flex;gap:6px;align-items:stretch;margin:6px 0';
+   b.parentElement.insertBefore(w,b);b.style.margin='0';b.style.flex='1';w.appendChild(b);
+   const mk=(t,title,color,f)=>{const x=document.createElement('button');x.className='btn secondary';x.textContent=t;x.title=title;x.style.cssText='padding:0 14px;font-size:18px;'+(color?'color:'+color:'');x.onclick=ev=>{ev.stopPropagation();chosen.branch=s.branch;chosen.section=s.section;f(s.name)};w.appendChild(x)};
+   mk('🔀','نقل إلى شعبة أخرى','',n=>openMoveStudent(n));
+   mk('🗑️','حذف الطالب','#b91c1c',n=>deleteStudent(n))})};
+ try{window.renderReportList()}catch(e){}
+})();
+</script>
 </body></html>
