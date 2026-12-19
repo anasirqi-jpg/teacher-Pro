@@ -223,9 +223,9 @@ document.getElementById('tbody').innerHTML=arr.map((s,i)=>{
  let t1=term(x),mid=x.midyear,t2=p.term2??null;
  let annual=[t1,mid,t2].every(v=>v!==null)?(t1+mid+t2)/3:null;
  let finalGrade=annual!==null&&x.finalExam!==null?(annual+x.finalExam)/2:null;
- return `<tr><td>${s.serial||i+1}</td><td class="name" data-student="${encodeURIComponent(s.name)}">${s.name}</td><td>${s.section}</td><td class="calc">${fmt(t1)}</td><td class="calc">${fmt(mid)}</td><td class="calc">${fmt(t2)}</td><td class="calc">${fmt(annual)}</td><td class="calc">${fmt(finalGrade)}</td><td><button class="btn secondary" style="padding:4px 12px" title="نقل إلى شعبة أخرى" data-move="${encodeURIComponent(s.name)}">🔀</button></td></tr>`;
+ return `<tr><td>${s.serial||i+1}</td><td class="name" data-student="${encodeURIComponent(s.name)}">${s.name}</td><td>${s.section}</td><td class="calc">${fmt(t1)}</td><td class="calc">${fmt(mid)}</td><td class="calc">${fmt(t2)}</td><td class="calc">${fmt(annual)}</td><td class="calc">${fmt(finalGrade)}</td><td><button class="btn secondary" style="padding:4px 12px" title="نقل إلى شعبة أخرى" data-move="${encodeURIComponent(s.name)}">🔀</button> <button class="btn secondary" style="padding:4px 12px;color:#b91c1c" title="حذف الطالب" data-del="${encodeURIComponent(s.name)}">🗑️</button></td></tr>`;
 }).join('');
-document.querySelectorAll('[data-student]').forEach(el=>el.onclick=()=>openStudent(decodeURIComponent(el.dataset.student)));document.querySelectorAll('[data-move]').forEach(el=>el.onclick=()=>openMoveStudent(decodeURIComponent(el.dataset.move)));
+document.querySelectorAll('[data-student]').forEach(el=>el.onclick=()=>openStudent(decodeURIComponent(el.dataset.student)));document.querySelectorAll('[data-move]').forEach(el=>el.onclick=()=>openMoveStudent(decodeURIComponent(el.dataset.move)));document.querySelectorAll('[data-del]').forEach(el=>el.onclick=()=>deleteStudent(decodeURIComponent(el.dataset.del)));
 }
 document.getElementById('search').oninput=render;
 function openStudent(name){let s=students().find(x=>x.name===name);let id=s.serial+'|'+s.branch+'|'+s.section+'|'+s.name;let x=g(id),p=db.personality[id]||{};let t1=term(x),t2=p.term2??null,mid=x.midyear,annual=[t1,mid,t2].every(v=>v!==null)?(t1+mid+t2)/3:null;let exempt=annual!==null&&annual>85;let finalGrade=annual!==null&&x.finalExam!==null?(annual+x.finalExam)/2:null;
@@ -620,7 +620,7 @@ window.INTERACTIVE_LESSONS=[{"id": "matrices", "title": "المصفوفات", "s
  async function loadAll(){try{const d=await open();await new Promise(res=>{const t=d.transaction(ST,'readonly'),s=t.objectStore(ST),q=s.openCursor();q.onsuccess=()=>{const c=q.result;if(c){cache[c.key]=c.value;c.continue()}};t.oncomplete=res;t.onerror=res})}catch(e){}}
  window.studentPhoto=s=>cache[pkey(s)]||null;
  async function setPhoto(s,data){cache[pkey(s)]=data;await tx('readwrite',st=>st.put(data,pkey(s)))}
- async function delPhoto(s){delete cache[pkey(s)];await tx('readwrite',st=>st.delete(pkey(s)))}
+ async function delPhoto(s){delete cache[pkey(s)];await tx('readwrite',st=>st.delete(pkey(s)))}window.delPhoto=delPhoto;
  function resize(file){return new Promise((res,rej)=>{const img=new Image(),u=URL.createObjectURL(file);img.onload=()=>{try{const S=240,c=document.createElement('canvas');c.width=c.height=S;const side=Math.min(img.width,img.height),sx=(img.width-side)/2,sy=(img.height-side)*(img.height>img.width?.2:.5);const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,S,S);g.drawImage(img,sx,sy,side,side,0,0,S,S);URL.revokeObjectURL(u);res(c.toDataURL('image/jpeg',.82))}catch(e){rej(e)}};img.onerror=()=>{URL.revokeObjectURL(u);rej(Error('bad image'))};img.src=u})}
  window.movePhoto=async(o,n)=>{const ok=o.branch+'|'+normName(o.name),nk=n.branch+'|'+normName(n.name);if(ok===nk||!cache[ok])return;const v=cache[ok];cache[nk]=v;delete cache[ok];await tx('readwrite',st=>{st.put(v,nk)});await tx('readwrite',st=>st.delete(ok))};
  window.exportPhotos=async()=>{try{const d=await open();return await new Promise(res=>{const out=[],t=d.transaction(ST,'readonly'),q=t.objectStore(ST).openCursor();q.onsuccess=()=>{const c=q.result;if(c){out.push({k:c.key,d:c.value});c.continue()}};t.oncomplete=()=>res(out);t.onerror=()=>res(out)})}catch(e){return[]}};
@@ -757,5 +757,69 @@ window.INTERACTIVE_LESSONS=[{"id": "matrices", "title": "المصفوفات", "s
   $('ppClose').onclick=()=>{a.style.display='none';document.body.classList.remove('pp')};
   $('ppPrint').onclick=()=>{window.print()}}
 })();
+</script>
+<script>
+/* ===== تحديث قائمة الطلاب من Excel (بدون ضياع الدرجات) ===== */
+(function(){
+ const $=id=>document.getElementById(id),e=escapeLessonText;
+ const nz=s=>String(s||'').replace(/[أإآٱ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/[ً-ْـ]/g,'').replace(/\s+/g,' ').replace(/ د3$/,'').trim();
+ const clean=s=>String(s||'').replace(/\s+/g,' ').trim();
+ const lev1=(a,b)=>{if(a===b)return true;if(Math.abs(a.length-b.length)>1)return false;let i=0;while(i<a.length&&i<b.length&&a[i]===b[i])i++;if(a.length===b.length)return a.slice(i+1)===b.slice(i+1);return a.length>b.length?a.slice(i+1)===b.slice(i):b.slice(i+1)===a.slice(i)};
+ const idOf=s=>s.serial+'|'+s.branch+'|'+s.section+'|'+s.name;
+ const bl=b=>b==='scientific'?'علمي':'أدبي';
+ let plan=null;
+ if(!$('ruModal')){document.body.insertAdjacentHTML('beforeend','<div class="shade" id="ruModal"><div class="modal" style="max-width:560px"><div class="mh"><h2>📥 تحديث قائمة الطلاب</h2><button class="close" data-close="ruModal">×</button></div><div class="mb" id="ruBody"></div></div></div><input id="ruFile" type="file" accept=".xlsx,.xls" hidden>');
+  document.querySelector('#ruModal [data-close]').onclick=()=>$('ruModal').classList.remove('open')}
+ function build(rows){
+  const skipped=[],dups=[],news=[],seen=new Map();
+  rows.forEach(r=>{const name=clean(r[1]);if(!name||isNaN(Number(r[0])))return;let sec=clean(r[2]).replace(/[إآ]/g,'أ'),branch,section;
+   if(sec==='ادبي'||sec==='أدبي'){branch='literary';section='أ'}else if(['أ','ا','ب','ج','د'].includes(sec)){branch='scientific';section=sec==='ا'?'أ':sec}else{skipped.push(name+(sec?' ('+sec+')':' (بدون شعبة)'));return}
+   const k=branch+'|'+nz(name);if(seen.has(k)){dups.push(name+' ('+bl(branch)+' '+section+')');return}seen.set(k,1);news.push({serial:Number(r[0]),name,branch,section})});
+  const olds=db.roster.slice(),oldToNew=new Map(),usedNew=new Set();
+  const pass=test=>{const cand=new Map();olds.forEach((o,i)=>{if(oldToNew.has(i))return;const js=[];news.forEach((n,j)=>{if(!usedNew.has(j)&&test(o,n))js.push(j)});if(js.length)cand.set(i,js)});
+   const rev=new Map();cand.forEach(js=>js.forEach(j=>rev.set(j,(rev.get(j)||0)+1)));
+   cand.forEach((js,i)=>{if(js.length===1&&rev.get(js[0])===1){oldToNew.set(i,js[0]);usedNew.add(js[0])}})};
+  pass((o,n)=>o.branch===n.branch&&nz(o.name)===nz(n.name)&&o.section===n.section);
+  pass((o,n)=>o.branch===n.branch&&nz(o.name)===nz(n.name));
+  pass((o,n)=>{if(o.branch!==n.branch)return false;const a=nz(o.name).split(' '),b=nz(n.name).split(' ');return b.length>a.length&&b.slice(0,a.length).join(' ')===a.join(' ')});
+  pass((o,n)=>o.branch===n.branch&&o.section===n.section&&lev1(nz(o.name),nz(n.name)));
+  const moved=[],added=[],archived=[];
+  oldToNew.forEach((j,i)=>{const o=olds[i],n=news[j];if(o.section!==n.section)moved.push(o.name+': '+o.section+' ← '+n.section)});
+  news.forEach((n,j)=>{if(!usedNew.has(j))added.push(n)});
+  olds.forEach((o,i)=>{if(!oldToNew.has(i))archived.push(o)});
+  return{news,olds,oldToNew,moved,added,archived,skipped,dups}}
+ function showPlan(p){plan=p;const li=a=>a.length?'<div class="small" style="max-height:110px;overflow:auto;background:#f8fbff;border:1px solid #dbe5f6;border-radius:8px;padding:6px 10px;margin:4px 0 10px">'+a.map(x=>'• '+e(typeof x==='string'?x:x.name+' ('+bl(x.branch)+' '+x.section+')')).join('<br>')+'</div>':'';
+  $('ruBody').innerHTML='<p><b>القائمة الجديدة:</b> '+p.news.length+' طالب — <b>الحالية:</b> '+p.olds.length+'</p>'+
+  '<p>✅ طلاب باقين ببياناتهم: <b>'+p.oldToNew.size+'</b></p>'+
+  '<p>🔀 تغيّرت شعبتهم (تنتقل درجاتهم معهم): <b>'+p.moved.length+'</b></p>'+li(p.moved)+
+  '<p>➕ طلاب جدد سيُضافون: <b>'+p.added.length+'</b></p>'+li(p.added)+
+  '<p>🗑️ مكرر محذوف من الملف: <b>'+p.dups.length+'</b></p>'+li(p.dups)+
+  (p.archived.length?'<p>📦 طلاب غير موجودين بالقائمة الجديدة (يُحفظون بالأرشيف مع درجاتهم): <b>'+p.archived.length+'</b></p>'+li(p.archived):'')+
+  (p.skipped.length?'<p>⚠️ أسطر تجاهلتها (بدون شعبة واضحة): <b>'+p.skipped.length+'</b></p>'+li(p.skipped):'')+
+  '<p class="small">قبل التطبيق ينزل ملف نسخة احتياطية تلقائياً.</p><div class="toolbar" style="justify-content:center"><button class="btn" id="ruApply">✔️ تطبيق التحديث</button><button class="btn secondary" id="ruCancel">إلغاء</button></div>';
+  $('ruCancel').onclick=()=>$('ruModal').classList.remove('open');
+  $('ruApply').onclick=async()=>{try{await createTeacherProBackup()}catch(x){}
+   const p=plan,grades={},pers={},res={};
+   p.olds.forEach((o,i)=>{const j=p.oldToNew.get(i);if(j===undefined)return;const oid=idOf(o),n=p.news[j],nid=idOf(n);
+    if(db.grades[oid])grades[nid]=db.grades[oid];if(db.personality[oid])pers[nid]=db.personality[oid];
+    if(db.personalityResults&&db.personalityResults[oid]){const r=db.personalityResults[oid];r.student={id:nid,serial:n.serial,branch:n.branch,section:n.section,name:n.name};res[nid]=r}});
+   p.archived.forEach(o=>{const oid=idOf(o);if(db.grades[oid]||db.personality[oid]||(db.personalityResults&&db.personalityResults[oid]))o.__data={grades:db.grades[oid],personality:db.personality[oid],result:db.personalityResults&&db.personalityResults[oid]}});
+   for(const [i,j] of p.oldToNew){try{await movePhoto(p.olds[i],p.news[j])}catch(x){}}
+   db.roster=p.news;db.grades=grades;db.personality=pers;db.personalityResults=res;db.rosterArchive=(db.rosterArchive||[]).concat(p.archived);db.rosterVersion=2;
+   save();$('ruModal').classList.remove('open');try{render()}catch(x){}alert('تم تحديث القائمة: '+p.news.length+' طالب.');location.reload()}}
+ $('ruFile').onchange=async ev=>{const f=ev.target.files[0];ev.target.value='';if(!f)return;try{await loadXLSX();const wb=XLSX.read(await f.arrayBuffer(),{type:'array'}),rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:''});showPlan(build(rows));$('ruModal').classList.add('open')}catch(x){alert('تعذر قراءة الملف: '+x.message)}};
+ const tb=document.querySelector('#tablePage .toolbar'),cnt=$('count');
+ if(tb&&!$('ruBtn')){const b=document.createElement('button');b.className='btn secondary';b.id='ruBtn';b.textContent='📥 تحديث القائمة من Excel';b.onclick=()=>$('ruFile').click();tb.insertBefore(b,cnt)}
+ window.__ruBuild=build;
+})();
+</script>
+<script>
+window.deleteStudent=async function(name){const s=students().find(x=>x.name===name);if(!s)return;
+ if(!confirm('حذف الطالب «'+s.name+'» (الشعبة '+s.section+') مع درجاته وبياناته؟\nيُحفظ له نسخة بالأرشيف.'))return;
+ const id=s.serial+'|'+s.branch+'|'+s.section+'|'+s.name;
+ s.__data={grades:db.grades[id],personality:db.personality[id],result:db.personalityResults&&db.personalityResults[id]};
+ db.rosterArchive=(db.rosterArchive||[]).concat([s]);db.roster=db.roster.filter(x=>x!==s);
+ delete db.grades[id];delete db.personality[id];if(db.personalityResults)delete db.personalityResults[id];
+ try{await window.delPhoto(s)}catch(e){}save();render()};
 </script>
 </body></html>
