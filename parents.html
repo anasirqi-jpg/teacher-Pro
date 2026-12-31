@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>نتائج الطالب</title>
+<link rel="manifest" href="parents.webmanifest"><meta name="theme-color" content="#173b8e"><link rel="apple-touch-icon" href="parents-192.png"><meta name="apple-mobile-web-app-capable" content="yes">
 <style>
 *{box-sizing:border-box}body{margin:0;font-family:Tahoma,Arial,sans-serif;background:#eaf0fb;color:#16233b}
 .top{background:#173b8e;color:#fff;padding:18px;text-align:center}.top h1{margin:0;font-size:22px}.top p{margin:4px 0 0;opacity:.85;font-size:14px}
@@ -18,6 +19,7 @@ table{width:100%;border-collapse:collapse;margin:8px 0 14px}th,td{border:1px sol
 <div class="top"><h1>📘 نتائج الطالب — الرابع الإعدادي</h1><p>اكتب اسم الطالب والرمز السري الذي استلمته من المدرس</p></div>
 <div class="card" id="f"><label>اسم الطالب (الثلاثي)</label><input id="nm" autocomplete="off" placeholder="مثال: احمد محمد علي"><label>الرمز السري</label><input id="cd" dir="ltr" autocomplete="off" placeholder="XXXX-XXXX" style="text-align:center;letter-spacing:2px;text-transform:uppercase"><button id="go">عرض التقرير</button><div class="err" id="er"></div><div class="sm" id="up"></div></div>
 <div class="card hide" id="r"></div>
+<div class="card" id="inst" style="display:none;text-align:center"><b>📲 ثبّت التطبيق على هاتفك</b><div class="sm" id="ih"></div><button id="ib" class="hide">تثبيت التطبيق</button></div>
 <script>
 const nz=s=>String(s||'').replace(/[أإآٱ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/[ً-ْـ]/g,'').replace(/\s+/g,' ').replace(/ د3$/,'').trim();
 const enc=new TextEncoder(),dec=new TextDecoder(),$=i=>document.getElementById(i);
@@ -39,5 +41,12 @@ $('go').onclick=async()=>{const n=$('nm').value.trim(),c=$('cd').value.trim();$(
  $('go').disabled=true;$('go').textContent='جارٍ التحقق...';
  try{const d=await lookup(J,n,c);if(d)show(d);else $('er').textContent='الاسم أو الرمز غير صحيح. تأكد من كتابة الاسم الثلاثي كما في السجل.'}catch(e){$('er').textContent='حدث خطأ: '+e.message}
  $('go').disabled=false;$('go').textContent='عرض التقرير'};
+
+if('serviceWorker' in navigator)navigator.serviceWorker.register('psw.js',{scope:'./parents.html'}).catch(()=>{});
+let dp=null;const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
+if(!standalone){const ios=/iphone|ipad|ipod/i.test(navigator.userAgent);
+ window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();dp=e;$('inst').style.display='block';$('ib').classList.remove('hide');$('ih').textContent='ثبّته مرة وحدة وافتحه من شاشة الهاتف مثل أي تطبيق.'});
+ $('ib').onclick=async()=>{if(dp){dp.prompt();await dp.userChoice;dp=null;$('inst').style.display='none'}};
+ if(ios){$('inst').style.display='block';$('ih').textContent='اضغط زر المشاركة ثم «إضافة إلى الشاشة الرئيسية».'}}
 document.addEventListener('keydown',e=>{if(e.key==='Enter')$('go').click()});
 </script></body></html>
