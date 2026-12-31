@@ -989,4 +989,53 @@ window.deleteStudent=async function(name){const s=students().find(x=>x.name===na
   }catch(x){alert('تعذر قراءة الملف: '+x.message)}};
 })();
 </script>
+<script>
+/* ===== تقارير أولياء الأمور (مشفّرة، لكل طالب رمز سري) ===== */
+(function(){
+ const e=escapeLessonText,enc=new TextEncoder(),AL='ABCDEFGHJKMNPQRSTUVWXYZ23456789',IT=150000;
+ const nz=s=>String(s||'').replace(/[أإآٱ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/[ً-ْـ]/g,'').replace(/\s+/g,' ').replace(/ د3$/,'').trim();
+ const b64=u=>{let s='';u=new Uint8Array(u);for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(s)};
+ const hex=u=>[...new Uint8Array(u)].map(x=>x.toString(16).padStart(2,'0')).join('');
+ const rnd=n=>crypto.getRandomValues(new Uint8Array(n));
+ const code=()=>{const r=rnd(8);return Array.from(r,x=>AL[x%AL.length]).join('')};
+ const fmtc=c=>c.slice(0,4)+'-'+c.slice(4);
+ const ckey=s=>s.branch+'|'+nz(s.name);
+ const idOf=s=>s.serial+'|'+s.branch+'|'+s.section+'|'+s.name;
+ const secName=s=>s.branch==='literary'?'الرابع الأدبي':'الرابع العلمي — شعبة '+s.section;
+ db.parentCodes=db.parentCodes||{};
+ function data(s){const id=idOf(s),x=db.grades[id]||{months:[null,null,null],daily:[null,null,null,null,null],midyear:null,finalExam:null},p=db.personality[id]||{};
+  const t1=term(x),t2=p.term2??null,mid=x.midyear,annual=[t1,mid,t2].every(v=>v!==null)?(t1+mid+t2)/3:null,fg=annual!==null&&x.finalExam!==null?(annual+x.finalExam)/2:null;
+  const r=v=>v===null||v===undefined?null:Math.round(v*100)/100;
+  return{n:s.name,c:secName(s),m:x.months.map(r),d:x.daily.map(r),dt:r(dailyTotal(x)),ma:r(avg(x.months)),t1:r(t1),mid:r(mid),t2:r(t2),an:r(annual),fe:r(x.finalExam),fg:r(fg),ex:annual!==null&&annual>85,rt:p.rating||''}}
+ function parentHTML(id){let h=window.buildStudentReportHTML(id).html;const i=h.indexOf('<div class="box"><b>نتيجة اختبار الشخصية:</b>'),j=h.lastIndexOf('<div class="nt">');if(i>0&&j>i)h=h.slice(0,i)+'<div class="nt">أُعدّ هذا التقرير من بيانات Teacher Pro. الدرجات المعروضة هي ما أُدخل في البرنامج حتى تاريخ التقرير.</div></div>';return h}
+ window.__parentHTML=parentHTML;
+ async function encrypt(code,name,obj){const salt=rnd(16),iv=rnd(12),km=await crypto.subtle.importKey('raw',enc.encode(code),'PBKDF2',false,['deriveKey']);
+  const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:IT,hash:'SHA-256'},km,{name:'AES-GCM',length:256},false,['encrypt']);
+  const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,enc.encode(JSON.stringify(obj)));return{s:b64(salt),i:b64(iv),d:b64(ct)}}
+ async function build(progress){db.parentCodes=db.parentCodes||{};let g=db.parentSalt;if(!g){g=b64(rnd(12));db.parentSalt=g}
+  db.roster.forEach(s=>{if(!db.parentCodes[ckey(s)])db.parentCodes[ckey(s)]=code()});save();
+  const items=[],L=db.roster.length;let i=0;
+  for(const s of db.roster){const c=db.parentCodes[ckey(s)],en=await encrypt(c,s.name,{h:parentHTML(idOf(s))});
+   const tag=hex(await crypto.subtle.digest('SHA-256',enc.encode(g+'|'+nz(s.name)))).slice(0,20);items.push(Object.assign({t:tag},en));i++;if(progress&&i%5===0)progress(i,L)}
+  items.sort(()=>Math.random()-.5);return{v:1,g,u:new Date().toLocaleDateString('ar-IQ'),k:IT,items}}
+ function dl(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
+ function ui(){
+  if(!document.getElementById('paModal')){document.body.insertAdjacentHTML('beforeend','<div class="shade" id="paModal"><div class="modal" style="max-width:560px"><div class="mh"><h2>👨‍👩‍👦 تطبيق أولياء الأمور</h2><button class="close" id="paX">×</button></div><div class="mb" id="paBody"></div></div></div>');document.getElementById('paX').onclick=()=>document.getElementById('paModal').classList.remove('open')}
+  const B=document.getElementById('paBody');
+  B.innerHTML='<p class="small" style="line-height:1.9">كل طالب له <b>رمز سري</b> خاص. ولي الأمر يفتح صفحة الأولياء، ويكتب اسم ابنه ورمزه، فيطلع تقريره. الملف المرفوع على الإنترنت <b>مشفّر</b> ولا يُقرأ بدون الرمز.</p>'+
+  '<div class="toolbar" style="flex-direction:column;align-items:stretch;gap:10px"><button class="btn" id="paGen">1️⃣ إنشاء / تحديث ملف الأولياء (parents.json)</button><button class="btn secondary" id="paList">2️⃣ كشف الرموز (للتوزيع على الأولياء)</button><button class="btn secondary" id="paPrint">🖨️ طباعة بطاقات الرموز</button><button class="btn secondary" id="paReset" style="color:#b91c1c">🔁 تغيير رموز كل الطلاب</button></div><div id="paSt" class="small" style="margin-top:10px"></div>'+
+  '<p class="small" style="margin-top:10px;color:#526078">بعد كل تحديث للدرجات: أنشئ الملف من جديد وارفعه على GitHub مع <b>parents.html</b> (نفس مجلد index.html).</p>';
+  const st=document.getElementById('paSt');
+  document.getElementById('paGen').onclick=async function(){this.disabled=true;try{const j=await build((i,n)=>st.textContent='جارٍ التشفير '+i+' / '+n+' ...');dl('parents.json',JSON.stringify(j),'application/json');st.textContent='✅ تم إنشاء parents.json ('+j.items.length+' طالب). ارفعه على GitHub.'}catch(x){st.textContent='تعذر: '+x.message}this.disabled=false};
+  const rows=()=>{db.parentCodes=db.parentCodes||{};db.roster.forEach(s=>{if(!db.parentCodes[ckey(s)])db.parentCodes[ckey(s)]=code()});save();return db.roster.slice().sort((a,b)=>(a.branch===b.branch?0:a.branch==='scientific'?-1:1)||String(a.section).localeCompare(b.section,'ar')||(a.serial||0)-(b.serial||0))};
+  document.getElementById('paList').onclick=()=>{const r=rows();dl('رموز_اولياء_الامور.csv','\uFEFF'+'الاسم,الصف والشعبة,الرمز\n'+r.map(s=>['"'+s.name+'"','"'+secName(s)+'"',fmtc(db.parentCodes[ckey(s)])].join(',')).join('\n'),'text/csv');st.textContent='تم تنزيل كشف الرموز. احتفظ به بمكان آمن.'};
+  document.getElementById('paPrint').onclick=()=>{const r=rows();let a=document.getElementById('planPrintArea');if(!a){a=document.createElement('div');a.id='planPrintArea';document.body.appendChild(a)}
+   a.innerHTML='<div class="bar"><button style="background:#16a34a;color:#fff" id="pcP">🖨️ طباعة</button><button style="background:#fff;color:#102e80" id="pcC">إغلاق</button></div><div class="pg"><h1>رموز أولياء الأمور</h1><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">'+r.map(s=>'<div style="border:1px dashed #444;padding:6px 8px;break-inside:avoid"><b>'+e(s.name)+'</b><br><small>'+e(secName(s))+'</small><br>الرمز: <b dir="ltr" style="font-size:17px;letter-spacing:1px">'+fmtc(db.parentCodes[ckey(s)])+'</b></div>').join('')+'</div></div>';
+   a.style.display='block';document.body.classList.add('pp');document.getElementById('pcC').onclick=()=>{a.style.display='none';document.body.classList.remove('pp')};document.getElementById('pcP').onclick=()=>window.print();document.getElementById('paModal').classList.remove('open')};
+  document.getElementById('paReset').onclick=()=>{if(confirm('تغيير رموز كل الطلاب؟ الرموز القديمة تتوقف، وتحتاج تعيد توزيعها.')){db.parentCodes={};rows();st.textContent='تم توليد رموز جديدة. أنشئ الملف من جديد.'}};
+  document.getElementById('paModal').classList.add('open')}
+ window.openParents=ui;window.__parentBuild=build;
+ const bar=document.querySelector('#reportSearchBox .toolbar');if(bar&&!document.getElementById('paBtn')){const b=document.createElement('button');b.className='btn secondary';b.id='paBtn';b.textContent='👨‍👩‍👦 أولياء الأمور';b.onclick=ui;bar.appendChild(b)}
+})();
+</script>
 </body></html>
