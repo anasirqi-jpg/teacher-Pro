@@ -26,9 +26,13 @@ const enc=new TextEncoder(),dec=new TextDecoder(),$=i=>document.getElementById(i
 const u8=b=>Uint8Array.from(atob(b),c=>c.charCodeAt(0)),hex=u=>[...new Uint8Array(u)].map(x=>x.toString(16).padStart(2,'0')).join('');
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let J=null;
-fetch('parents.json',{cache:'no-store'}).then(r=>r.json()).then(j=>{J=j;$('up').textContent='آخر تحديث للنتائج: '+j.u}).catch(()=>{$('er').textContent='تعذر تحميل البيانات. تأكد من الاتصال بالإنترنت.'});
+let LE='',M=null;
+const gj=u=>fetch(u+'?t='+Date.now(),{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('الملف غير موجود ('+u+' — رمز '+r.status+')');return r.json()});
+function loadData(){return gj('parents-meta.json').then(m=>{M=m;J=m;LE='';$('up').textContent='آخر تحديث للنتائج: '+m.u}).catch(e=>{LE=location.protocol==='file:'?'افتح الصفحة من الرابط على الإنترنت وليس من الملف المحفوظ.':(e.message||'تعذر التحميل');$('er').textContent='تعذر تحميل البيانات: '+LE})}
+loadData();
 async function tryDec(it,code,iters){try{const km=await crypto.subtle.importKey('raw',enc.encode(code),'PBKDF2',false,['deriveKey']);const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:u8(it.s),iterations:iters,hash:'SHA-256'},km,{name:'AES-GCM',length:256},false,['decrypt']);const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:u8(it.i)},key,u8(it.d));return JSON.parse(dec.decode(pt))}catch(e){return null}}
 async function lookup(j,name,code){const tag=hex(await crypto.subtle.digest('SHA-256',enc.encode(j.g+'|'+nz(name)))).slice(0,20);
+ const sh=await gj('parents-'+tag[0]+'.json');j=Object.assign({},j,{items:sh.items});
  const c=code.toUpperCase().replace(/[^A-Z0-9]/g,'');
  for(const it of j.items.filter(x=>x.t===tag)){const d=await tryDec(it,c,j.k);if(d)return d}return null}
 const f=v=>v===null||v===undefined?'—':v;
@@ -36,7 +40,7 @@ function show(d){$('r').innerHTML='<div id="rep">'+d.h+'</div><p class="sm">آخ
  $('f').classList.add('hide');$('r').classList.remove('hide');window.scrollTo(0,0)}
 function back(){$('r').classList.add('hide');$('f').classList.remove('hide');$('cd').value=''}
 $('go').onclick=async()=>{const n=$('nm').value.trim(),c=$('cd').value.trim();$('er').textContent='';
- if(!J){$('er').textContent='البيانات لم تحمّل بعد، انتظر لحظة وحاول.';return}
+ if(!J){$('er').textContent='جارٍ تحميل البيانات...';await loadData();if(!J)return}
  if(!n||!c){$('er').textContent='اكتب الاسم والرمز';return}
  $('go').disabled=true;$('go').textContent='جارٍ التحقق...';
  try{const d=await lookup(J,n,c);if(d)show(d);else $('er').textContent='الاسم أو الرمز غير صحيح. تأكد من كتابة الاسم الثلاثي كما في السجل.'}catch(e){$('er').textContent='حدث خطأ: '+e.message}
